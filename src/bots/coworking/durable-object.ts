@@ -111,6 +111,7 @@ export class CoworkingRoom extends DurableObject<Env> {
     // column, so guard with table_info to keep migrate() idempotent under blockConcurrencyWhile.
     this.addColumnIfMissing("session", "peak_participants", "INTEGER NOT NULL DEFAULT 0");
     this.addColumnIfMissing("participant", "left_at", "INTEGER");
+    this.addColumnIfMissing("invite_link", "opened_at", "INTEGER");
   }
 
   /** Add a column only if it's not already present (idempotent schema migration). */
@@ -282,13 +283,19 @@ export class CoworkingRoom extends DurableObject<Env> {
     }
 
     log.debug("coworking.join.correlate", { instance: uuid });
-    // Best-effort: match the Zoom display name to a member who minted an invite link.
-    const slackUserId = this.inviteLinks.findMember(id.displayName);
+    // A repeat delivery (or rejoin under the same per-meeting id) keeps the member it was
+    // matched to — re-correlating would exclude them as already present and drop the mention.
+    const known = this.matchedMember(id.zoomUserId, uuid);
+    // Best-effort: display name, then a just-opened join link.
+    const match = known
+      ? { slackUserId: known, via: "known" as const }
+      : this.inviteLinks.correlate({
+          displayName: id.displayName,
+          joinedAt: eventTimeMs(event),
+          present: this.presentMembers(uuid),
+        });
+    const slackUserId = match?.slackUserId ?? null;
     const externalId = slackUserId ? null : id.zoomUserId;
-    log.debug("coworking.join.correlated", {
-      instance: uuid,
-      as: slackUserId ? "member" : "guest",
-    });
 
     this.sql.exec(
       `INSERT INTO participant
@@ -313,8 +320,36 @@ export class CoworkingRoom extends DurableObject<Env> {
       uuid,
     );
 
-    log.info("coworking.joined", { instance: uuid, as: slackUserId ? "member" : "guest" });
+    log.info("coworking.joined", {
+      instance: uuid,
+      as: slackUserId ? "member" : "guest",
+      via: match?.via ?? null,
+    });
     return true;
+  }
+
+  /** The member this participant was already matched to in this session, if any. */
+  private matchedMember(zoomUserId: string, uuid: string): string | null {
+    const row = this.sql
+      .exec<{ slack_user_id: string | null }>(
+        "SELECT slack_user_id FROM participant WHERE zoom_user_id = ? AND instance_uuid = ?",
+        zoomUserId,
+        uuid,
+      )
+      .toArray()[0];
+    return row?.slack_user_id ?? null;
+  }
+
+  /** Slack ids of the members currently in the room — a just-opened link can't be theirs. */
+  private presentMembers(uuid: string): Set<string> {
+    const rows = this.sql
+      .exec<{ slack_user_id: string }>(
+        `SELECT DISTINCT slack_user_id FROM participant
+         WHERE instance_uuid = ? AND left_at IS NULL AND slack_user_id IS NOT NULL`,
+        uuid,
+      )
+      .toArray();
+    return new Set(rows.map((r) => r.slack_user_id));
   }
 
   private async onParticipantLeft(event: ZoomMeetingEvent): Promise<void> {
