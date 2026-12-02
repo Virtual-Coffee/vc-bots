@@ -43,6 +43,8 @@ afterEach(() => vi.unstubAllGlobals());
 interface ParticipantInput {
   user_id?: string;
   participant_uuid?: string;
+  /** The signed-in joiner's Zoom account id — stable across meetings. */
+  participant_user_id?: string;
   user_name: string;
 }
 
@@ -90,6 +92,12 @@ const send = (stub: RoomStub, ev: ZoomMeetingEvent) =>
   withRoom(stub, (live) => live.handleZoomEvent(ev));
 const join = (stub: RoomStub, input: { slackUserId: string; displayName: string | null }) =>
   withRoom(stub, (live) => live.handleJoinRequest(input));
+/** Click Join and follow the `/join/<token>` redirect, as the member's browser does. */
+async function joinAndOpen(stub: RoomStub, input: { slackUserId: string; displayName: string }) {
+  const { joinUrl } = await join(stub, input);
+  const token = joinUrl.split("/").at(-1)!;
+  await withRoom(stub, (live) => live.resolveJoinToken(token));
+}
 
 /** ts of the n-th message the bot posted — every session start / announcement is its own. */
 const postedTs = (n: number) => port.posts[n]!.ts;
@@ -341,6 +349,78 @@ describe("CoworkingRoom — participant correlation & presence", () => {
     expect(presence).toContain("ada (iPhone)");
     expect(presence).not.toContain("U777");
     expect((await participants(stub))[0]?.slack_user_id).toBeNull();
+  });
+
+  it("links a renamed member to the one join link opened just before their Zoom join", async () => {
+    const stub = room("c2r1");
+    // 2026-12-01: signed-in Zoom apps showed the account name, not the pre-filled Slack name.
+    await joinAndOpen(stub, { slackUserId: "U777", displayName: "Coder Ada" });
+
+    await send(stub, event("meeting.started", "uuid-1"));
+    await send(
+      stub,
+      eventAt("meeting.participant_joined", "uuid-1", Date.now(), {
+        user_id: "p1",
+        participant_user_id: "zoom-acct-1",
+        user_name: "Ada Lovelace",
+      }),
+    );
+
+    expect(port.lastUpdateJson()).toContain('"user_id":"U777"');
+    expect((await participants(stub))[0]?.slack_user_id).toBe("U777");
+  });
+
+  it("remembers a linked member's Zoom account and links their later joins without a click", async () => {
+    const stub = room("c2r2");
+    await joinAndOpen(stub, { slackUserId: "U777", displayName: "Coder Ada" });
+    await send(stub, event("meeting.started", "uuid-1"));
+    const renamed = { participant_user_id: "zoom-acct-1", user_name: "Ada Lovelace" };
+    await send(
+      stub,
+      eventAt("meeting.participant_joined", "uuid-1", Date.now(), { user_id: "p1", ...renamed }),
+    );
+    await send(stub, event("meeting.ended", "uuid-1"));
+
+    // Next session, no Join click: the Zoom account id alone links them.
+    await send(stub, event("meeting.started", "uuid-2"));
+    await send(stub, event("meeting.participant_joined", "uuid-2", { user_id: "p9", ...renamed }));
+
+    expect(port.lastUpdateJson()).toContain('"user_id":"U777"');
+  });
+
+  it("stays a guest when more than one member opened a join link in the window", async () => {
+    const stub = room("c2r3");
+    await joinAndOpen(stub, { slackUserId: "U1", displayName: "Ann" });
+    await joinAndOpen(stub, { slackUserId: "U2", displayName: "Bea" });
+
+    await send(stub, event("meeting.started", "uuid-1"));
+    await send(
+      stub,
+      eventAt("meeting.participant_joined", "uuid-1", Date.now(), {
+        user_id: "p1",
+        user_name: "Someone Else",
+      }),
+    );
+
+    expect((await participants(stub))[0]?.slack_user_id).toBeNull();
+  });
+
+  it("does not credit a link to a stranger once its member is already in the room", async () => {
+    const stub = room("c2r4");
+    await joinAndOpen(stub, { slackUserId: "U1", displayName: "Ann" });
+    await send(stub, event("meeting.started", "uuid-1"));
+    const now = Date.now();
+    await send(
+      stub,
+      eventAt("meeting.participant_joined", "uuid-1", now, { user_id: "p1", user_name: "Ann" }),
+    );
+    await send(
+      stub,
+      eventAt("meeting.participant_joined", "uuid-1", now, { user_id: "p2", user_name: "Visitor" }),
+    );
+
+    const parts = await participants(stub);
+    expect(parts.find((p) => p.zoom_user_id === "p2")?.slack_user_id).toBeNull();
   });
 
   it("a join request with no display name stores no member_link; a Zoom joiner named like the fallback is a guest", async () => {

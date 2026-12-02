@@ -106,11 +106,17 @@ export class CoworkingRoom extends DurableObject<Env> {
         slack_user_id TEXT,
         expires_at    INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS zoom_account_link (
+        zoom_account_id TEXT PRIMARY KEY,
+        slack_user_id   TEXT NOT NULL,
+        linked_at       INTEGER
+      );
     `);
     // Backfill columns for DOs created before these were added. ADD COLUMN throws on an existing
     // column, so guard with table_info to keep migrate() idempotent under blockConcurrencyWhile.
     this.addColumnIfMissing("session", "peak_participants", "INTEGER NOT NULL DEFAULT 0");
     this.addColumnIfMissing("participant", "left_at", "INTEGER");
+    this.addColumnIfMissing("invite_link", "opened_at", "INTEGER");
   }
 
   /** Add a column only if it's not already present (idempotent schema migration). */
@@ -282,13 +288,15 @@ export class CoworkingRoom extends DurableObject<Env> {
     }
 
     log.debug("coworking.join.correlate", { instance: uuid });
-    // Best-effort: match the Zoom display name to a member who minted an invite link.
-    const slackUserId = this.inviteLinks.findMember(id.displayName);
-    const externalId = slackUserId ? null : id.zoomUserId;
-    log.debug("coworking.join.correlated", {
-      instance: uuid,
-      as: slackUserId ? "member" : "guest",
+    // Best-effort: Zoom account, then display name, then a just-opened join link.
+    const match = this.inviteLinks.correlate({
+      displayName: id.displayName,
+      zoomAccountId: id.zoomAccountId,
+      joinedAt: eventTimeMs(event),
+      present: this.presentMembers(uuid),
     });
+    const slackUserId = match?.slackUserId ?? null;
+    const externalId = slackUserId ? null : id.zoomUserId;
 
     this.sql.exec(
       `INSERT INTO participant
@@ -313,8 +321,24 @@ export class CoworkingRoom extends DurableObject<Env> {
       uuid,
     );
 
-    log.info("coworking.joined", { instance: uuid, as: slackUserId ? "member" : "guest" });
+    log.info("coworking.joined", {
+      instance: uuid,
+      as: slackUserId ? "member" : "guest",
+      via: match?.via ?? null,
+    });
     return true;
+  }
+
+  /** Slack ids of the members currently in the room — a just-opened link can't be theirs. */
+  private presentMembers(uuid: string): Set<string> {
+    const rows = this.sql
+      .exec<{ slack_user_id: string }>(
+        `SELECT DISTINCT slack_user_id FROM participant
+         WHERE instance_uuid = ? AND left_at IS NULL AND slack_user_id IS NOT NULL`,
+        uuid,
+      )
+      .toArray();
+    return new Set(rows.map((r) => r.slack_user_id));
   }
 
   private async onParticipantLeft(event: ZoomMeetingEvent): Promise<void> {
@@ -502,6 +526,8 @@ interface ParticipantIdentity {
   /** Per-meeting id used to match a later participant_left to this join. */
   zoomUserId: string;
   displayName: string;
+  /** The signed-in joiner's Zoom account id (`participant_user_id`); null for guests. */
+  zoomAccountId: string | null;
 }
 
 function instanceUuid(event: ZoomMeetingEvent): string {
@@ -526,5 +552,6 @@ function participantIdentity(p: ZoomParticipant): ParticipantIdentity {
   return {
     zoomUserId,
     displayName: p.user_name?.trim() || "A guest",
+    zoomAccountId: p.participant_user_id || null,
   };
 }

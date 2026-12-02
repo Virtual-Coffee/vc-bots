@@ -19,6 +19,12 @@ import type { InviteLinkPort } from "../../zoom/invite-links";
 export const INVITE_LINK_TTL_SECONDS = 7200;
 const INVITE_LINK_TTL_MS = INVITE_LINK_TTL_SECONDS * 1000;
 
+/** A Zoom join is credited to a member whose `/join/<token>` redirect was opened in
+ *  [join − BEFORE, join + AFTER]: click → join took 4–35 s on 2026-12-01; AFTER absorbs clock
+ *  skew between Zoom's `event_ts` and the Worker. */
+const OPENED_BEFORE_JOIN_MS = 2 * 60 * 1000;
+const OPENED_AFTER_JOIN_MS = 10 * 1000;
+
 /** Zoom pre-fill name when the member's Slack profile couldn't be read. Only ever sent to Zoom —
  *  it is never stored in `member_link`, so it can't correlate anyone. */
 const FALLBACK_DISPLAY_NAME = "VirtualCoffee member";
@@ -65,6 +71,21 @@ export interface InviteLinks {
    * mention.
    */
   findMember(name: string): string | null;
+  /**
+   * Who a Zoom joiner is, strongest signal first:
+   * 1. `account` — their signed-in Zoom account id was linked to a member before;
+   * 2. `name` — `findMember` on the Zoom display name;
+   * 3. `opened_link` — exactly one member not already in the room opened their join link just
+   *    before this join (signed-in Zoom apps show the account name, not the pre-filled one).
+   * A name or opened-link match on a signed-in joiner remembers their Zoom account id, so later
+   * joins link even without a Join click. Null → the joiner is a guest.
+   */
+  correlate(input: {
+    displayName: string;
+    zoomAccountId: string | null;
+    joinedAt: number;
+    present: ReadonlySet<string>;
+  }): { slackUserId: string; via: "account" | "name" | "opened_link" } | null;
 }
 
 /** The store over the DO's `sql`; Zoom is reached through `port`. */
@@ -123,6 +144,7 @@ export function createInviteLinks(
         )
         .toArray()[0];
       log.info("coworking.join.resolve", { found: Boolean(row) }); // never log the token or url
+      if (row) sql.exec("UPDATE invite_link SET opened_at = ? WHERE token = ?", Date.now(), token);
       return row ? { joinUrl: row.join_url } : null;
     },
 
@@ -137,5 +159,55 @@ export function createInviteLinks(
         .toArray()[0];
       return row?.slack_user_id ?? null;
     },
+
+    correlate({ displayName, zoomAccountId, joinedAt, present }) {
+      if (zoomAccountId) {
+        const linked = sql
+          .exec<{ slack_user_id: string }>(
+            "SELECT slack_user_id FROM zoom_account_link WHERE zoom_account_id = ?",
+            zoomAccountId,
+          )
+          .toArray()[0];
+        if (linked) return { slackUserId: linked.slack_user_id, via: "account" };
+      }
+
+      const byName = this.findMember(displayName);
+      const match = byName
+        ? { slackUserId: byName, via: "name" as const }
+        : openedLinkMember(sql, joinedAt, present);
+      if (match && zoomAccountId) {
+        sql.exec(
+          `INSERT INTO zoom_account_link (zoom_account_id, slack_user_id, linked_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(zoom_account_id) DO UPDATE SET
+             slack_user_id = excluded.slack_user_id, linked_at = excluded.linked_at`,
+          zoomAccountId,
+          match.slackUserId,
+          Date.now(),
+        );
+      }
+      return match;
+    },
   };
+}
+
+/** The one member (not already in the room) who opened a join link around `joinedAt`, or null
+ *  when none or several did — two near-simultaneous clicks can't be told apart. */
+function openedLinkMember(
+  sql: SqlStorage,
+  joinedAt: number,
+  present: ReadonlySet<string>,
+): { slackUserId: string; via: "opened_link" } | null {
+  const candidates = sql
+    .exec<{ slack_user_id: string }>(
+      `SELECT DISTINCT slack_user_id FROM invite_link
+       WHERE opened_at BETWEEN ? AND ? AND slack_user_id IS NOT NULL`,
+      joinedAt - OPENED_BEFORE_JOIN_MS,
+      joinedAt + OPENED_AFTER_JOIN_MS,
+    )
+    .toArray()
+    .map((r) => r.slack_user_id)
+    .filter((id) => !present.has(id));
+  const only = candidates.length === 1 ? candidates[0] : undefined;
+  return only ? { slackUserId: only, via: "opened_link" } : null;
 }
