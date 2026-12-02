@@ -126,7 +126,9 @@ and the calendar watch token.
   `wrangler.jsonc` `vars`, typed by hand in `src/env.ts` — keep the two in sync and rerun
   `pnpm cf-types`. Secrets (`SLACK_BOT_TOKEN`, `*_SECRET`, …) go through `wrangler secret put`
   in prod and `.dev.vars` locally (`.dev.vars.example`).
-- **Logging.** The leveled `log` from `src/log.ts` (`log.info("event.name", { key: val })`).
+- **Logging.** The leveled `log` from `src/log.ts` (`log.info("event.name", { key: val })`),
+  one JSON object per call so Workers Logs indexes the fields; caught errors spread
+  `errorFields(err)` — `docs/adr/0014-structured-json-logs.md`.
   The threshold is set per request/DO with `setLogLevel(env.LOG_LEVEL)`; each DO sets it in
   its constructor because it runs in its own isolate.
 
