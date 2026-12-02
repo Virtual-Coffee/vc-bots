@@ -1,6 +1,21 @@
 import type { Env } from "../env";
-import { log, renderFields } from "../log";
+import { errorFields, log } from "../log";
 import { createSlackClient } from "./client";
+
+/** `key=val` lines for the alert body; `undefined` values are dropped, objects are JSON. */
+function renderFields(fields: Record<string, unknown>): string[] {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    const rendered =
+      value === null || typeof value === "object"
+        ? JSON.stringify(value)
+        : // eslint-disable-next-line @typescript-eslint/no-base-to-string -- primitives only here
+          String(value);
+    parts.push(`${key}=${rendered}`);
+  }
+  return parts;
+}
 
 /**
  * Post an alert to the private `#bot-log` channel (`SLACK_BOTLOG_CHANNEL_ID`). For alerts that
@@ -16,7 +31,6 @@ export async function notifyBotLog(
 ): Promise<void> {
   if (!env.SLACK_BOTLOG_CHANNEL_ID) return;
 
-  // `key=val` lines — same renderer as the console logger, so the two read alike.
   const detail = fields ? renderFields(fields).join("\n") : "";
   const text = detail
     ? `:rotating_light: *${event}*\n\`\`\`${detail}\`\`\``
@@ -31,7 +45,7 @@ export async function notifyBotLog(
     });
   } catch (error) {
     // Don't re-notify — a failed alert would just loop. Local log only.
-    log.warn("botlog.notify_failed", { event, error: String(error) });
+    log.warn("botlog.notify_failed", { alertEvent: event, ...errorFields(error) });
   }
 }
 
@@ -45,7 +59,7 @@ export async function reportFailure(
   error: unknown,
   fields?: Record<string, unknown>,
 ): Promise<void> {
-  const f = { ...fields, error: String(error) };
-  log.error(event, f);
-  await notifyBotLog(env, event, f);
+  const { error: message, stack } = errorFields(error);
+  log.error(event, { ...fields, error: message, stack });
+  await notifyBotLog(env, event, { ...fields, error: message }); // no stack in the channel
 }

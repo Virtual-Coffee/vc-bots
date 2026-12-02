@@ -42,10 +42,10 @@ export async function handleZoomWebhook(
   if (isZoomMeetingEvent(body)) {
     const meeting = String(body.payload.object.id);
     if (meeting !== env.ZOOM_MEETING_ID) {
-      log.info("zoom.webhook.ignored", { event: body.event, meeting });
+      log.info("zoom.webhook.ignored", { zoomEvent: body.event, meeting });
       return new Response(null, { status: 200 });
     }
-    log.info("zoom.webhook", { event: body.event, meeting });
+    log.info("zoom.webhook", { zoomEvent: body.event, meeting });
     ctx.waitUntil(dispatchZoomEvent(env, meeting, body));
   }
   return new Response(null, { status: 200 });

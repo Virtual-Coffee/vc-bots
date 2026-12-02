@@ -17,6 +17,7 @@ import { isJoinToken, joinPath } from "../src/bots/coworking/invite-link";
 import { publicBaseUrl } from "../src/env";
 import { setLogLevel } from "../src/log";
 import { route } from "../src/router";
+import { logEntries } from "./helpers/log-entries";
 import {
   installFetchRecorder,
   type FetchRecorder,
@@ -144,11 +145,14 @@ describe("the join flow's logs", () => {
     await waitOnExecutionContext(ctx);
     expect(res.headers.get("Location")).toBe("https://zoom.us/w/personal-9");
 
-    const logged = spies
-      .flatMap((s) => s.mock.calls.map((c: unknown[]) => String(c[0])))
-      .join("\n");
-    expect(logged).toContain("coworking.join.invite_link"); // the DO's debug lines were captured
-    expect(logged).toContain("join.redirect found=true");
+    const entries = spies.flatMap((s) => logEntries(s));
+    expect(entries).toContainEqual(
+      expect.objectContaining({ message: "coworking.join.invite_link" }), // the DO's debug lines were captured
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({ message: "join.redirect", found: true }),
+    );
+    const logged = JSON.stringify(entries);
     expect(logged).not.toContain(token);
     expect(logged).not.toContain("zoom.us/w/");
   });

@@ -1,7 +1,7 @@
 import { SlackAPIError, type AnyMessageBlock } from "slack-cloudflare-workers";
 import { DateTime } from "luxon";
 import type { Env } from "../../env";
-import { log } from "../../log";
+import { errorFields, log } from "../../log";
 import { createSlackClient } from "../../slack/client";
 import { dateToken } from "../../slack/date";
 
@@ -228,7 +228,7 @@ export class RoomMessage {
     try {
       await run();
     } catch (err) {
-      log.warn("coworking.room_msg.retire_failed", { step, ts, err: String(err) });
+      log.warn("coworking.room_msg.retire_failed", { step, ts, ...errorFields(err) });
       return;
     }
     await this.storage.delete(key);

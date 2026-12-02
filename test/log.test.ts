@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { log, setLogLevel } from "../src/log";
+import { errorFields, log, setLogLevel } from "../src/log";
 
 function spyConsole() {
   return {
@@ -47,21 +47,59 @@ describe("log thresholds", () => {
   });
 });
 
-describe("log formatting", () => {
-  it("renders level tag, event, and fields; skips undefined; JSON-encodes objects", () => {
+describe("log entries", () => {
+  it("emits one object: fields as-is, undefined dropped, plus level and message", () => {
     setLogLevel("debug");
     const c = spyConsole();
-    log.error("zoom.webhook", { event: "meeting.started", n: 3, skip: undefined, obj: { a: 1 } });
+    log.error("zoom.webhook", {
+      zoomEvent: "meeting.started",
+      n: 3,
+      skip: undefined,
+      obj: { a: 1 },
+    });
 
-    const line = c.error.mock.calls[0]?.[0] as string;
-    expect(line).toBe('[ERROR] zoom.webhook event=meeting.started n=3 obj={"a":1}');
-    expect(line).not.toContain("skip");
+    expect(c.error).toHaveBeenCalledTimes(1);
+    expect(c.error.mock.calls[0]).toEqual([
+      {
+        zoomEvent: "meeting.started",
+        n: 3,
+        obj: { a: 1 },
+        level: "error",
+        message: "zoom.webhook",
+      },
+    ]);
   });
 
-  it("emits just the event when there are no fields", () => {
+  it("emits just level and message when there are no fields", () => {
     setLogLevel("info");
     const c = spyConsole();
     log.info("request");
-    expect(c.info.mock.calls[0]?.[0]).toBe("[INFO] request");
+    expect(c.info.mock.calls[0]?.[0]).toEqual({ level: "info", message: "request" });
+  });
+
+  it("never lets a field shadow the reserved level or message", () => {
+    setLogLevel("info");
+    const c = spyConsole();
+    log.warn("real.event", { message: "spoof", level: "debug" });
+    expect(c.warn.mock.calls[0]?.[0]).toEqual({ level: "warn", message: "real.event" });
+  });
+});
+
+describe("errorFields", () => {
+  it("carries an Error's text and its stack", () => {
+    const err = new Error("boom");
+    expect(errorFields(err)).toEqual({ error: "Error: boom", stack: err.stack });
+    expect(err.stack).toContain("boom");
+  });
+
+  it("stringifies a non-Error with no stack (dropped from the entry)", () => {
+    setLogLevel("info");
+    const c = spyConsole();
+    log.warn("x.failed", errorFields("nope"));
+    expect(c.warn.mock.calls[0]?.[0]).toEqual({
+      error: "nope",
+      level: "warn",
+      message: "x.failed",
+    });
   });
 });

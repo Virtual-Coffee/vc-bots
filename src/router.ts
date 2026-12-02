@@ -27,7 +27,7 @@ export async function route(req: Request, env: Env, ctx: ExecutionContext): Prom
   const joinToken = method === "GET" ? parseJoinPath(path) : null;
   if (joinToken !== null) return handleJoinRedirect(joinToken, env);
 
-  log.info("request", { method, path });
+  log.debug("request", { method, path }); // prod: the invocation log already records this
 
   switch (`${method} ${path}`) {
     case "POST /zoom/webhook":
@@ -43,7 +43,7 @@ export async function route(req: Request, env: Env, ctx: ExecutionContext): Prom
     case "POST /slack/events":
     case "POST /slack/interactivity":
     case "POST /slack/commands": {
-      log.info("slack.request", { path });
+      log.debug("slack.request", { path });
       return createSlackApp(env).run(req, ctx);
     }
 

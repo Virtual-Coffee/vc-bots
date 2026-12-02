@@ -1,5 +1,5 @@
 import type { AnyMessageBlock, MessageAttachment } from "slack-cloudflare-workers";
-import { log } from "../log";
+import { errorFields, log } from "../log";
 
 /**
  * POST a payload to a Slack `response_url`. These run inside `ctx.waitUntil` lazy handlers, so
@@ -21,7 +21,7 @@ async function postToResponseUrl(
       log.warn("slack.response_url.not_ok", { action, status: res.status });
     }
   } catch (error) {
-    log.warn("slack.response_url.error", { action, error: String(error) });
+    log.warn("slack.response_url.error", { action, ...errorFields(error) });
   }
 }
 

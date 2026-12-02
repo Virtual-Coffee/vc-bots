@@ -3,7 +3,7 @@ import { type Env, publicBaseUrl } from "../../env";
 import type { ReminderEvent } from "../../events";
 import type { CalendarPort, MappedEvent } from "../../google/calendar";
 import { createGoogleCalendarPort } from "../../google/calendar";
-import { log, setLogLevel } from "../../log";
+import { errorFields, log, setLogLevel } from "../../log";
 import { SerialQueue } from "../../serial-queue";
 import { createSlackClient } from "../../slack/client";
 import { reportFailure } from "../../slack/notify";
@@ -310,7 +310,7 @@ export class CalendarSync extends DurableObject<Env> {
             unfurl_media: false,
           });
         } catch (error) {
-          log.error("calendar_sync.notice_failed", { channel, error: String(error) });
+          log.error("calendar_sync.notice_failed", { channel, ...errorFields(error) });
           failures.push(`notice → ${channel}: ${String(error)}`);
         }
       }
@@ -320,7 +320,7 @@ export class CalendarSync extends DurableObject<Env> {
     try {
       await syncStartingSoon(this.calendar, this.env, nowMs, "calendar-change");
     } catch (error) {
-      log.error("calendar_sync.starting_soon_failed", { error: String(error) });
+      log.error("calendar_sync.starting_soon_failed", errorFields(error));
       failures.push(`starting-soon sync: ${String(error)}`);
     }
 

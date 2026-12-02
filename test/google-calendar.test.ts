@@ -9,6 +9,7 @@ import {
 } from "../src/google/calendar";
 import { type FetchRecorder, installFetchRecorder } from "./helpers/fetch-recorder";
 import { generateServiceAccountKey } from "./helpers/google-key";
+import { logEntries } from "./helpers/log-entries";
 
 /**
  * The Google Calendar adapter (`createGoogleCalendarPort`) against the fetch recorder: request
@@ -509,8 +510,12 @@ describe("stopChannel", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     stopResponds(500);
     expect(await port().stopChannel("chan-1", "res-1")).toBe("failed");
-    expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain(
-      "calendar_sync.stop_channel_failed channelId=chan-1 status=500",
+    expect(logEntries(warn)).toContainEqual(
+      expect.objectContaining({
+        message: "calendar_sync.stop_channel_failed",
+        channelId: "chan-1",
+        status: 500,
+      }),
     );
   });
 

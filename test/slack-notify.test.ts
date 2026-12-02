@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { setLogLevel } from "../src/log";
 import { notifyBotLog, reportFailure } from "../src/slack/notify";
+import { logEntries } from "./helpers/log-entries";
 
 const baseEnv = { SLACK_BOT_TOKEN: "xoxb-test", SLACK_BOTLOG_CHANNEL_ID: "C0BATRPD3QC" } as Env;
 
@@ -19,8 +20,8 @@ afterEach(() => {
   setLogLevel("warn");
 });
 
-function lines(spy: ReturnType<typeof vi.spyOn>): string[] {
-  return spy.mock.calls.map((c: unknown[]) => String(c[0]));
+function expectLogged(spy: ReturnType<typeof vi.spyOn>, fields: Record<string, unknown>): void {
+  expect(logEntries(spy)).toContainEqual(expect.objectContaining(fields));
 }
 
 describe("notifyBotLog", () => {
@@ -57,7 +58,7 @@ describe("notifyBotLog", () => {
     );
 
     await expect(notifyBotLog(baseEnv, "join.failed", { user: "U1" })).resolves.toBeUndefined();
-    expect(lines(warnSpy).join("\n")).toContain("botlog.notify_failed event=join.failed");
+    expectLogged(warnSpy, { message: "botlog.notify_failed", alertEvent: "join.failed" });
   });
 });
 
@@ -68,7 +69,12 @@ describe("reportFailure", () => {
 
     await reportFailure(baseEnv, "join.failed", new Error("boom"), { user: "U1" });
 
-    expect(lines(errorSpy).join("\n")).toContain("join.failed user=U1 error=Error: boom");
+    expectLogged(errorSpy, {
+      message: "join.failed",
+      user: "U1",
+      error: "Error: boom",
+      stack: expect.stringContaining("boom"),
+    });
     expect(fetchMock).toHaveBeenCalledOnce();
     const req = (fetchMock.mock.calls[0] as unknown[])[0] as Request;
     const body = await req.text();
@@ -76,6 +82,7 @@ describe("reportFailure", () => {
     expect(body).toContain("join.failed");
     expect(body).toContain("user%3DU1");
     expect(body).toContain("error%3DError%3A+boom");
+    expect(body).not.toContain("stack"); // the stack stays in Workers Logs, not the channel
   });
 
   it("makes no Slack post when the channel id is empty", async () => {
@@ -96,6 +103,6 @@ describe("reportFailure", () => {
     );
 
     await expect(reportFailure(baseEnv, "join.failed", "boom")).resolves.toBeUndefined();
-    expect(lines(warnSpy).join("\n")).toContain("botlog.notify_failed event=join.failed");
+    expectLogged(warnSpy, { message: "botlog.notify_failed", alertEvent: "join.failed" });
   });
 });

@@ -39,5 +39,6 @@ outage would make every failed alert log an error that posts another alert.
   broke.
 - A new fire-and-forget path (a future cron, a new webhook) must call `reportFailure`
   in its catch, or its failures stay invisible.
-- Alert text mirrors the console logger's `key=val` shape; the same rule applies — personal
-  `join_url`s and join tokens never go in the fields.
+- Alert text renders the fields as `key=val` lines (the console logger emits objects since
+  ADR 0014, and the alert carries no stack); the same rule applies — personal `join_url`s and
+  join tokens never go in the fields.

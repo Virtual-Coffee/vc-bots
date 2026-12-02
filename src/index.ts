@@ -19,7 +19,7 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     setLogLevel(env.LOG_LEVEL);
-    log.info("cron.fired", { cron: controller.cron });
+    log.debug("cron.fired", { cron: controller.cron }); // prod: the invocation log records it
     return runCron(controller, env);
   },
 } satisfies ExportedHandler<Env>;
