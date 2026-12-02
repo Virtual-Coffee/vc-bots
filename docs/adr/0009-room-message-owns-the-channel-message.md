@@ -70,16 +70,15 @@ differently: a Slack edit that fails should never wedge a session.
   `invite_link` and stay outside the DO queue so the button is never slowed (ADR 0003).
 - **Correlation is best-effort** (the webhook carries no registrant id for invite-link
   joiners; Zoom's invite-links response has no identifier to echo back). `InviteLinks.correlate`
-  tries, in order: the joiner's signed-in Zoom account id (`participant_user_id`) with a
-  confirmed link in `zoom_account_link`; the display name through `member_link`, within the invite
-  TTL; and the one member not yet in the room whose `/join/<token>` redirect was opened in the
-  two minutes before the join (`invite_link.opened_at`). The last covers signed-in Zoom apps,
-  which show the account name instead of the pre-filled one (three members on 2026-12-01).
-  Name and opened-link matches are guesses: on a signed-in joiner each records a pending link
-  for their Zoom account id, confirmed only when a guess in a different session names the
-  same member, so one wrong guess never sticks to an account. A participant already matched
-  in a session keeps that match on a repeat delivery. Two links opened in the same window can't be told apart, so that joiner shows as a
-  guest; everyone uncorrelated does.
+  tries, in order: the display name through `member_link`, within the invite TTL; then the one
+  member not yet in the room whose `/join/<token>` redirect was opened in the two minutes
+  before the join (`invite_link.opened_at`). The second covers signed-in Zoom apps, which show
+  the account name instead of the pre-filled one (three members on 2026-12-01). Both are
+  guesses, so a match holds for that join only: a Zoom account (`participant_user_id`) is never
+  tied to a member, since display names can be spoofed and a remembered wrong guess would
+  mention that member for good. A participant already matched in a session keeps that match on
+  a repeat delivery. Two links opened in the same window can't be told apart, so that joiner
+  shows as a guest; everyone uncorrelated does.
 
 ## Consequences
 
