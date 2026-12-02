@@ -72,23 +72,19 @@ export interface InviteLinks {
    */
   findMember(name: string): string | null;
   /**
-   * Who a Zoom joiner is, strongest signal first:
-   * 1. `account` — their signed-in Zoom account id is a *confirmed* link to a member;
-   * 2. `name` — `findMember` on the Zoom display name;
-   * 3. `opened_link` — exactly one member not already in the room opened their join link just
+   * Who a Zoom joiner is:
+   * 1. `name` — `findMember` on the Zoom display name;
+   * 2. `opened_link` — exactly one member not already in the room opened their join link just
    *    before this join (signed-in Zoom apps show the account name, not the pre-filled one).
-   * Name and opened-link matches are guesses. On a signed-in joiner each one is recorded against
-   * their Zoom account id, and the link is confirmed only when a guess in a *different* session
-   * names the same member — so one wrong guess never sticks. A guess naming someone else
-   * replaces the pending link. Null → the joiner is a guest.
+   * Both are guesses, so nothing is remembered past this join: a Zoom account is never tied to
+   * a member, since a spoofed or coincidental guess would then mention them for good.
+   * Null → the joiner is a guest.
    */
   correlate(input: {
-    instanceUuid: string;
     displayName: string;
-    zoomAccountId: string | null;
     joinedAt: number;
     present: ReadonlySet<string>;
-  }): { slackUserId: string; via: "account" | "name" | "opened_link" } | null;
+  }): { slackUserId: string; via: "name" | "opened_link" } | null;
 }
 
 /** The store over the DO's `sql`; Zoom is reached through `port`. */
@@ -163,45 +159,11 @@ export function createInviteLinks(
       return row?.slack_user_id ?? null;
     },
 
-    correlate({ instanceUuid, displayName, zoomAccountId, joinedAt, present }) {
-      const link = zoomAccountId
-        ? sql
-            .exec<{ slack_user_id: string; instance_uuid: string; confirmed: number }>(
-              `SELECT slack_user_id, instance_uuid, confirmed FROM zoom_account_link
-               WHERE zoom_account_id = ?`,
-              zoomAccountId,
-            )
-            .toArray()[0]
-        : undefined;
-      if (link?.confirmed) return { slackUserId: link.slack_user_id, via: "account" };
-
+    correlate({ displayName, joinedAt, present }) {
       const byName = this.findMember(displayName);
-      const match = byName
-        ? { slackUserId: byName, via: "name" as const }
+      return byName
+        ? { slackUserId: byName, via: "name" }
         : openedLinkMember(sql, joinedAt, present);
-      if (match && zoomAccountId) {
-        // Same member guessed in another session → confirm; otherwise (re)start a pending link.
-        const confirms =
-          link?.slack_user_id === match.slackUserId && link.instance_uuid !== instanceUuid;
-        const pendingHere =
-          link?.slack_user_id === match.slackUserId && link.instance_uuid === instanceUuid;
-        if (!pendingHere) {
-          sql.exec(
-            `INSERT INTO zoom_account_link
-               (zoom_account_id, slack_user_id, instance_uuid, confirmed, linked_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(zoom_account_id) DO UPDATE SET
-               slack_user_id = excluded.slack_user_id, instance_uuid = excluded.instance_uuid,
-               confirmed = excluded.confirmed, linked_at = excluded.linked_at`,
-            zoomAccountId,
-            match.slackUserId,
-            instanceUuid,
-            confirms ? 1 : 0,
-            Date.now(),
-          );
-        }
-      }
-      return match;
     },
   };
 }

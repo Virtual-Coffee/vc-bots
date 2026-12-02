@@ -106,13 +106,6 @@ export class CoworkingRoom extends DurableObject<Env> {
         slack_user_id TEXT,
         expires_at    INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS zoom_account_link (
-        zoom_account_id TEXT PRIMARY KEY,
-        slack_user_id   TEXT NOT NULL,
-        instance_uuid   TEXT NOT NULL,
-        confirmed       INTEGER NOT NULL DEFAULT 0,
-        linked_at       INTEGER
-      );
     `);
     // Backfill columns for DOs created before these were added. ADD COLUMN throws on an existing
     // column, so guard with table_info to keep migrate() idempotent under blockConcurrencyWhile.
@@ -293,13 +286,11 @@ export class CoworkingRoom extends DurableObject<Env> {
     // A repeat delivery (or rejoin under the same per-meeting id) keeps the member it was
     // matched to — re-correlating would exclude them as already present and drop the mention.
     const known = this.matchedMember(id.zoomUserId, uuid);
-    // Best-effort: Zoom account, then display name, then a just-opened join link.
+    // Best-effort: display name, then a just-opened join link.
     const match = known
       ? { slackUserId: known, via: "known" as const }
       : this.inviteLinks.correlate({
-          instanceUuid: uuid,
           displayName: id.displayName,
-          zoomAccountId: id.zoomAccountId,
           joinedAt: eventTimeMs(event),
           present: this.presentMembers(uuid),
         });
@@ -546,8 +537,6 @@ interface ParticipantIdentity {
   /** Per-meeting id used to match a later participant_left to this join. */
   zoomUserId: string;
   displayName: string;
-  /** The signed-in joiner's Zoom account id (`participant_user_id`); null for guests. */
-  zoomAccountId: string | null;
 }
 
 function instanceUuid(event: ZoomMeetingEvent): string {
@@ -572,6 +561,5 @@ function participantIdentity(p: ZoomParticipant): ParticipantIdentity {
   return {
     zoomUserId,
     displayName: p.user_name?.trim() || "A guest",
-    zoomAccountId: p.participant_user_id || null,
   };
 }

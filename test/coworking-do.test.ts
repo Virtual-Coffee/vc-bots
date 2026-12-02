@@ -370,7 +370,7 @@ describe("CoworkingRoom — participant correlation & presence", () => {
     expect((await participants(stub))[0]?.slack_user_id).toBe("U777");
   });
 
-  it("trusts a Zoom account link only once guesses in two sessions agree", async () => {
+  it("never ties a Zoom account to a member: a guess holds for its own join only", async () => {
     const stub = room("c2r2");
     const renamed = { participant_user_id: "zoom-acct-1", user_name: "Ada Lovelace" };
     /** Run one session and return who its joiner was matched to (read before it ends). */
@@ -390,10 +390,11 @@ describe("CoworkingRoom — participant correlation & presence", () => {
       return matched?.slack_user_id;
     };
 
-    expect(await session("uuid-1", { click: true })).toBe("U777"); // guess #1 — pending
-    expect(await session("uuid-2", { click: false })).toBeNull(); // one guess never sticks
-    expect(await session("uuid-3", { click: true })).toBe("U777"); // guess #2 — confirmed
-    expect(await session("uuid-4", { click: false })).toBe("U777"); // the account alone links
+    // Guesses can be spoofed (display names) or coincidental (timing), so however many agree,
+    // the same signed-in account joining without a click is a guest.
+    expect(await session("uuid-1", { click: true })).toBe("U777");
+    expect(await session("uuid-2", { click: true })).toBe("U777");
+    expect(await session("uuid-3", { click: false })).toBeNull();
   });
 
   it("keeps an opened-link match when Zoom delivers the same join twice", async () => {
