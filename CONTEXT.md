@@ -49,7 +49,7 @@ Everyone who dropped in during a session, each listed once.
 _Avoid_: attendees, participants list
 
 **Member**:
-A person in the room matched, by the display name on a recent invite link, to their Slack account.
+A person in the room matched to their Slack account — by a Zoom account linked earlier, the display name on a recent invite link, or the one invite link opened just before they joined.
 
 **Guest**:
 A person in the room who could not be matched to a Slack account.

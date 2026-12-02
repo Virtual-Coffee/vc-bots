@@ -68,9 +68,16 @@ differently: a Slack edit that fails should never wedge a session.
   the bot-hosted `/join/<token>` url; what stays inside the DO is the token-bearing Zoom
   url, which keeps it out of the Slack UI. The join-token RPCs touch only `member_link` /
   `invite_link` and stay outside the DO queue so the button is never slowed (ADR 0003).
-- **Correlation is best-effort by display name** through `member_link` (the webhook carries
-  no registrant id for invite-link joiners), only within the invite TTL. A member whose Slack
-  profile name could not be read never correlates; uncorrelated people show as guests.
+- **Correlation is best-effort** (the webhook carries no registrant id for invite-link
+  joiners; Zoom's invite-links response has no identifier to echo back). `InviteLinks.correlate`
+  tries, in order: the joiner's signed-in Zoom account id (`participant_user_id`) already
+  linked in `zoom_account_link`; the display name through `member_link`, within the invite
+  TTL; and the one member not yet in the room whose `/join/<token>` redirect was opened in the
+  two minutes before the join (`invite_link.opened_at`). The last covers signed-in Zoom apps,
+  which show the account name instead of the pre-filled one (three members on 2026-12-01).
+  A name or opened-link match on a signed-in joiner links their Zoom account id for later
+  joins. Two links opened in the same window can't be told apart, so that joiner shows as a
+  guest; everyone uncorrelated does.
 
 ## Consequences
 
