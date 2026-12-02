@@ -20,6 +20,14 @@ export function setLogLevel(level: string | undefined): void {
   if (level && level in ORDER) threshold = level as LogLevel;
 }
 
+/**
+ * Log fields for a caught error: `error` is its one-line text, `stack` (dropped when absent)
+ * lets Workers Logs show where it came from. Spread into the fields: `{ ...errorFields(err) }`.
+ */
+export function errorFields(err: unknown): { error: string; stack?: string } {
+  return { error: String(err), stack: err instanceof Error ? err.stack : undefined };
+}
+
 function emit(level: LogLevel, event: string, fields?: Record<string, unknown>): void {
   if (ORDER[level] < ORDER[threshold]) return;
   const entry: Record<string, unknown> = {};

@@ -9,7 +9,7 @@ import {
 } from "../events";
 import type { components, paths } from "../generated/google-calendar-v3";
 import { apiError, createApiClient } from "../http/client";
-import { log } from "../log";
+import { errorFields, log } from "../log";
 import { notifyBotLog } from "../slack/notify";
 import { fetchGoogleAccessToken } from "./auth";
 
@@ -218,7 +218,7 @@ export function createGoogleCalendarPort(env: Env): CalendarPort {
         log.warn("calendar_sync.stop_channel_failed", { channelId, status: response.status });
         return "failed";
       } catch (error) {
-        log.warn("calendar_sync.stop_channel_failed", { channelId, error: String(error) });
+        log.warn("calendar_sync.stop_channel_failed", { channelId, ...errorFields(error) });
         return "failed";
       }
     },

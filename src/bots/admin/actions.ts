@@ -1,6 +1,6 @@
 import type { SlackAPIClient } from "slack-cloudflare-workers";
 import type { Env } from "../../env";
-import { log } from "../../log";
+import { errorFields, log } from "../../log";
 import { createSlackClient } from "../../slack/client";
 import { postAvailabilityCheckIn } from "../availability";
 import type { WatchStatus } from "../calendar-sync/durable-object";
@@ -82,7 +82,7 @@ export async function runAdminAction(
   } catch (err) {
     // Adapters run past the app's ACK (ctx.waitUntil) — an escaped rejection would be an
     // uncaught error and the admin would just see silence. Hand back a result instead.
-    log.error("admin.failed", { kind: action.kind, error: String(err) });
+    log.error("admin.failed", { kind: action.kind, ...errorFields(err) });
     return { kind: "failed" };
   }
 }

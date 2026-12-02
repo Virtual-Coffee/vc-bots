@@ -69,7 +69,12 @@ describe("reportFailure", () => {
 
     await reportFailure(baseEnv, "join.failed", new Error("boom"), { user: "U1" });
 
-    expectLogged(errorSpy, { message: "join.failed", user: "U1", error: "Error: boom" });
+    expectLogged(errorSpy, {
+      message: "join.failed",
+      user: "U1",
+      error: "Error: boom",
+      stack: expect.stringContaining("boom"),
+    });
     expect(fetchMock).toHaveBeenCalledOnce();
     const req = (fetchMock.mock.calls[0] as unknown[])[0] as Request;
     const body = await req.text();
@@ -77,6 +82,7 @@ describe("reportFailure", () => {
     expect(body).toContain("join.failed");
     expect(body).toContain("user%3DU1");
     expect(body).toContain("error%3DError%3A+boom");
+    expect(body).not.toContain("stack"); // the stack stays in Workers Logs, not the channel
   });
 
   it("makes no Slack post when the channel id is empty", async () => {

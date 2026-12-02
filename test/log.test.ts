@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { log, setLogLevel } from "../src/log";
+import { errorFields, log, setLogLevel } from "../src/log";
 
 function spyConsole() {
   return {
@@ -82,5 +82,24 @@ describe("log entries", () => {
     const c = spyConsole();
     log.warn("real.event", { message: "spoof", level: "debug" });
     expect(c.warn.mock.calls[0]?.[0]).toEqual({ level: "warn", message: "real.event" });
+  });
+});
+
+describe("errorFields", () => {
+  it("carries an Error's text and its stack", () => {
+    const err = new Error("boom");
+    expect(errorFields(err)).toEqual({ error: "Error: boom", stack: err.stack });
+    expect(err.stack).toContain("boom");
+  });
+
+  it("stringifies a non-Error with no stack (dropped from the entry)", () => {
+    setLogLevel("info");
+    const c = spyConsole();
+    log.warn("x.failed", errorFields("nope"));
+    expect(c.warn.mock.calls[0]?.[0]).toEqual({
+      error: "nope",
+      level: "warn",
+      message: "x.failed",
+    });
   });
 });

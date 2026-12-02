@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { log } from "../log";
+import { errorFields, log } from "../log";
 import { createSlackClient } from "./client";
 
 /** `key=val` lines for the alert body; `undefined` values are dropped, objects are JSON. */
@@ -45,7 +45,7 @@ export async function notifyBotLog(
     });
   } catch (error) {
     // Don't re-notify — a failed alert would just loop. Local log only.
-    log.warn("botlog.notify_failed", { alertEvent: event, error: String(error) });
+    log.warn("botlog.notify_failed", { alertEvent: event, ...errorFields(error) });
   }
 }
 
@@ -59,7 +59,7 @@ export async function reportFailure(
   error: unknown,
   fields?: Record<string, unknown>,
 ): Promise<void> {
-  const f = { ...fields, error: String(error) };
-  log.error(event, f);
-  await notifyBotLog(env, event, f);
+  const { error: message, stack } = errorFields(error);
+  log.error(event, { ...fields, error: message, stack });
+  await notifyBotLog(env, event, { ...fields, error: message }); // no stack in the channel
 }
