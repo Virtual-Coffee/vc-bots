@@ -138,10 +138,10 @@ describe("the open card pointer", () => {
     expect(port.updates).toHaveLength(0);
     expect(storage.map.has(LAST_CLOSED_KEY)).toBe(false);
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("coworking.room_msg.no_open_card op=presence"),
+      expect.objectContaining({ message: "coworking.room_msg.no_open_card", op: "presence" }),
     );
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("coworking.room_msg.no_open_card op=close"),
+      expect.objectContaining({ message: "coworking.room_msg.no_open_card", op: "close" }),
     );
   });
 });
@@ -266,7 +266,11 @@ describe("the standing invite", () => {
     // The session gets its card regardless.
     expect(storage.map.get(OPEN_KEY)).toMatchObject({ ts: port.posts[1]!.ts });
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining(`coworking.room_msg.retire_failed step=last_closed ts=${first}`),
+      expect.objectContaining({
+        message: "coworking.room_msg.retire_failed",
+        step: "last_closed",
+        ts: first,
+      }),
     );
     expect(storage.map.get(LAST_CLOSED_KEY)).toMatchObject({ ts: first }); // not spent
 

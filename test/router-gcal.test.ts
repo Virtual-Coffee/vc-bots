@@ -15,6 +15,7 @@ import {
   installCalendarFake,
 } from "./helpers/calendar-fake";
 import { type FetchRecorder, installFetchRecorder } from "./helpers/fetch-recorder";
+import { logEntries, loggedText } from "./helpers/log-entries";
 
 /**
  * POST /google/notify — Google Calendar push (`watch`) notifications. The body is empty; all
@@ -131,9 +132,10 @@ describe("POST /google/notify", () => {
 
     expect(res.status).toBe(200);
     expect(untouched()).toBe(true);
-    const line = warn.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(line).toContain("google.notify.bad_token");
-    expect(line).not.toContain("wrong"); // the provided token is never logged
+    expect(logEntries(warn)).toContainEqual(
+      expect.objectContaining({ message: "google.notify.bad_token" }),
+    );
+    expect(loggedText(warn)).not.toContain("wrong"); // the provided token is never logged
   });
 
   it("drops a change with no channel token header at all (200, no sync)", async () => {
@@ -161,9 +163,10 @@ describe("POST /google/notify", () => {
 
     expect(res.status).toBe(200);
     expect(untouched()).toBe(true);
-    const line = warn.mock.calls.map((c) => String(c[0])).join("\n");
-    expect(line).toContain("google.notify.bad_token");
-    expect(line).not.toContain("wrong"); // the provided token is never logged
+    expect(logEntries(warn)).toContainEqual(
+      expect.objectContaining({ message: "google.notify.bad_token" }),
+    );
+    expect(loggedText(warn)).not.toContain("wrong"); // the provided token is never logged
   });
 
   it("kicks the DO on a valid change (200, calendar listed)", async () => {

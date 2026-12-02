@@ -3,6 +3,7 @@ import type { Env } from "../src/env";
 import { log, setLogLevel } from "../src/log";
 import { createInviteLink, createZoomInviteLinkPort } from "../src/zoom/invite-links";
 import { installFetchRecorder, type FetchRecorder } from "./helpers/fetch-recorder";
+import { logEntries, loggedText } from "./helpers/log-entries";
 
 /**
  * The Zoom invite-link adapter: what `createInviteLink` puts on the wire and in the logs, and
@@ -78,19 +79,21 @@ describe("createInviteLink step logs", () => {
     setLogLevel("warn");
   });
 
-  function debugLines(): string[] {
-    return debugSpy.mock.calls.map((c: unknown[]) => String(c[0]));
-  }
-
   it("logs create then created at debug, with name only — never the token-bearing join_url", async () => {
     const { joinUrl } = await createInviteLink("zoom-access-token", "4669259563", "Ada", 3600);
     expect(joinUrl).toBe("https://zoom.us/w/SECRET-TOKEN-123");
 
-    const lines = debugLines();
-    expect(lines).toContainEqual("[DEBUG] zoom.invite_link.create meeting=4669259563 name=Ada");
-    expect(lines).toContainEqual("[DEBUG] zoom.invite_link.created meeting=4669259563 name=Ada");
+    const entries = logEntries(debugSpy);
+    for (const message of ["zoom.invite_link.create", "zoom.invite_link.created"]) {
+      expect(entries).toContainEqual({
+        meeting: "4669259563",
+        name: "Ada",
+        level: "debug",
+        message,
+      });
+    }
 
-    const all = lines.join("\n");
+    const all = loggedText(debugSpy);
     expect(all).not.toContain("SECRET-TOKEN-123"); // no join_url
     expect(all).not.toContain("zoom-access-token"); // no access token
   });
@@ -99,6 +102,6 @@ describe("createInviteLink step logs", () => {
     setLogLevel("info");
     log.debug("should.not.appear");
     await createInviteLink("t", "1", "X", 3600);
-    expect(debugLines()).toHaveLength(0);
+    expect(logEntries(debugSpy)).toHaveLength(0);
   });
 });

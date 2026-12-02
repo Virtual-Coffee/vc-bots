@@ -505,7 +505,9 @@ describe("CoworkingRoom — joins that beat meeting.started (#25)", () => {
 
     expect(await participants(stub)).toHaveLength(0);
     expect(await pendingJoins(stub)).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("coworking.joined.buffer_expired"));
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "coworking.joined.buffer_expired" }),
+    );
     warn.mockRestore();
   });
 
