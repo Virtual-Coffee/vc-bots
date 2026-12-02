@@ -109,6 +109,8 @@ export class CoworkingRoom extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS zoom_account_link (
         zoom_account_id TEXT PRIMARY KEY,
         slack_user_id   TEXT NOT NULL,
+        instance_uuid   TEXT NOT NULL,
+        confirmed       INTEGER NOT NULL DEFAULT 0,
         linked_at       INTEGER
       );
     `);
@@ -288,13 +290,19 @@ export class CoworkingRoom extends DurableObject<Env> {
     }
 
     log.debug("coworking.join.correlate", { instance: uuid });
+    // A repeat delivery (or rejoin under the same per-meeting id) keeps the member it was
+    // matched to — re-correlating would exclude them as already present and drop the mention.
+    const known = this.matchedMember(id.zoomUserId, uuid);
     // Best-effort: Zoom account, then display name, then a just-opened join link.
-    const match = this.inviteLinks.correlate({
-      displayName: id.displayName,
-      zoomAccountId: id.zoomAccountId,
-      joinedAt: eventTimeMs(event),
-      present: this.presentMembers(uuid),
-    });
+    const match = known
+      ? { slackUserId: known, via: "known" as const }
+      : this.inviteLinks.correlate({
+          instanceUuid: uuid,
+          displayName: id.displayName,
+          zoomAccountId: id.zoomAccountId,
+          joinedAt: eventTimeMs(event),
+          present: this.presentMembers(uuid),
+        });
     const slackUserId = match?.slackUserId ?? null;
     const externalId = slackUserId ? null : id.zoomUserId;
 
@@ -327,6 +335,18 @@ export class CoworkingRoom extends DurableObject<Env> {
       via: match?.via ?? null,
     });
     return true;
+  }
+
+  /** The member this participant was already matched to in this session, if any. */
+  private matchedMember(zoomUserId: string, uuid: string): string | null {
+    const row = this.sql
+      .exec<{ slack_user_id: string | null }>(
+        "SELECT slack_user_id FROM participant WHERE zoom_user_id = ? AND instance_uuid = ?",
+        zoomUserId,
+        uuid,
+      )
+      .toArray()[0];
+    return row?.slack_user_id ?? null;
   }
 
   /** Slack ids of the members currently in the room — a just-opened link can't be theirs. */

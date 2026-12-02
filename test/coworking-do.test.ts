@@ -370,21 +370,44 @@ describe("CoworkingRoom — participant correlation & presence", () => {
     expect((await participants(stub))[0]?.slack_user_id).toBe("U777");
   });
 
-  it("remembers a linked member's Zoom account and links their later joins without a click", async () => {
+  it("trusts a Zoom account link only once guesses in two sessions agree", async () => {
     const stub = room("c2r2");
+    const renamed = { participant_user_id: "zoom-acct-1", user_name: "Ada Lovelace" };
+    /** Run one session and return who its joiner was matched to (read before it ends). */
+    const session = async (uuid: string, opts: { click: boolean }) => {
+      if (opts.click) await joinAndOpen(stub, { slackUserId: "U777", displayName: "Coder Ada" });
+      await send(stub, event("meeting.started", uuid));
+      // A clicked join lands in the opened-link window; an unclicked one (old ts) can't.
+      const join = { user_id: `p-${uuid}`, ...renamed };
+      await send(
+        stub,
+        opts.click
+          ? eventAt("meeting.participant_joined", uuid, Date.now(), join)
+          : event("meeting.participant_joined", uuid, join),
+      );
+      const matched = (await participants(stub)).find((p) => p.instance_uuid === uuid);
+      await send(stub, event("meeting.ended", uuid));
+      return matched?.slack_user_id;
+    };
+
+    expect(await session("uuid-1", { click: true })).toBe("U777"); // guess #1 — pending
+    expect(await session("uuid-2", { click: false })).toBeNull(); // one guess never sticks
+    expect(await session("uuid-3", { click: true })).toBe("U777"); // guess #2 — confirmed
+    expect(await session("uuid-4", { click: false })).toBe("U777"); // the account alone links
+  });
+
+  it("keeps an opened-link match when Zoom delivers the same join twice", async () => {
+    const stub = room("c2r5");
     await joinAndOpen(stub, { slackUserId: "U777", displayName: "Coder Ada" });
     await send(stub, event("meeting.started", "uuid-1"));
-    const renamed = { participant_user_id: "zoom-acct-1", user_name: "Ada Lovelace" };
-    await send(
-      stub,
-      eventAt("meeting.participant_joined", "uuid-1", Date.now(), { user_id: "p1", ...renamed }),
-    );
-    await send(stub, event("meeting.ended", "uuid-1"));
+    const dup = eventAt("meeting.participant_joined", "uuid-1", Date.now(), {
+      user_id: "p1",
+      user_name: "Ada Lovelace", // not signed in: no participant_user_id
+    });
+    await send(stub, dup);
+    await send(stub, dup);
 
-    // Next session, no Join click: the Zoom account id alone links them.
-    await send(stub, event("meeting.started", "uuid-2"));
-    await send(stub, event("meeting.participant_joined", "uuid-2", { user_id: "p9", ...renamed }));
-
+    expect((await participants(stub))[0]?.slack_user_id).toBe("U777");
     expect(port.lastUpdateJson()).toContain('"user_id":"U777"');
   });
 
