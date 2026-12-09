@@ -18,9 +18,48 @@ reviews:
     # Any target branch, not just main — stacked PRs target their parent layer.
     base_branches:
       - ".*"
-    # Opt in per PR: only PRs carrying this label are reviewed automatically.
-    labels:
-      - "coderabbit-review"
+    # Every non-draft PR is reviewed; dependency bots are not.
+    ignore_usernames:
+      - "renovate[bot]"
+      - "dependabot[bot]"
+
+  # Repo invariants no linter enforces. A rule spanning several globs is one anchor,
+  # repeated per path.
+  path_instructions:
+    - path: "src/router.ts"
+      instructions: &verify-before-parse >-
+        Every provider route authenticates the request before doing any work: POST /zoom/webhook
+        and POST /slack/* verify the provider signature against the raw body before the body is
+        parsed (flag any handler that reads or parses the body first); POST /google/notify has no
+        body or signature (Google Calendar push), so it checks X-Goog-Channel-Token against
+        GOOGLE_WATCH_TOKEN before dispatching. Do not flag the Google route for lacking a body
+        signature.
+    - path: "src/zoom/**"
+      instructions: *verify-before-parse
+    - path: "src/slack/**"
+      instructions: *verify-before-parse
+    - path: "src/google/**"
+      instructions: *verify-before-parse
+    - path: "src/**"
+      instructions: >-
+        Personal join_url values, join tokens, the Zoom host key, GOOGLE_SERVICE_ACCOUNT_KEY,
+        signed JWT assertions, access tokens and the calendar watch token never go into `log.*`,
+        `reportFailure` or `notifyBotLog` fields. Log event names and ids only.
+    - path: "src/cron.ts"
+      instructions: >-
+        The `CRON_JOBS` keys in src/cron.ts and `triggers.crons` in wrangler.jsonc must match
+        byte-for-byte, weekdays spelled (`MON`), never numeric (docs/adr/0005). Flag a change to
+        one without the other.
+    - path: "wrangler.jsonc"
+      instructions: >-
+        The `triggers.crons` entries must match the `CRON_JOBS` keys in src/cron.ts byte-for-byte,
+        weekdays spelled (`MON`), never numeric (docs/adr/0005); flag a change to one without the
+        other. A new non-secret entry in `vars` needs a matching hand-typed field in src/env.ts
+        (then `pnpm cf-types`). Secrets (`*_TOKEN`, `*_SECRET`, `*_KEY`) never go in `vars`.
+    - path: "src/env.ts"
+      instructions: >-
+        Each hand-typed non-secret field here matches an entry in wrangler.jsonc `vars` (then
+        `pnpm cf-types`). Secrets (`*_TOKEN`, `*_SECRET`, `*_KEY`) never go in `vars`.
 
   # Generated / vendored files that add noise, not signal.
   path_filters:
