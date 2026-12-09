@@ -25,7 +25,7 @@ Note that `CLAUDE.md` at the repo root already carries the architectural orienta
 └── src/
 ```
 
-A new ADR also gets a one-line entry in `.greptile/files.json` so the code reviewer reads it.
+The code reviewer (CodeRabbit) reads every `docs/adr/*.md` through the `knowledge_base.code_guidelines` glob in `.coderabbit.yaml`, so a new ADR needs no registration step.
 
 If this repo ever splits into genuinely separate contexts, add a root `CONTEXT-MAP.md` pointing at one `CONTEXT.md` per context, with context-scoped decisions under `src/<context>/docs/adr/`.
 
